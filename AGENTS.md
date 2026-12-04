@@ -112,19 +112,6 @@ Implemented in `src/evaluation/`:
 
    程序会检查实际执行提供程序，运行日志和 `tracking_sources` 会标明模型。更大的预设或 GPU 并不保证提高某条视频的覆盖率。
 
-来源：[MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker)、[RTMW 官方发布](https://github.com/open-mmlab/mmpose/releases)、[RTMLib](https://github.com/Tau-J/rtmlib)、[ONNX Runtime DirectML](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html) 与 [CUDA](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)。
-
-### 实测记录
-
-实测环境为 Windows、Python 3.12、Ryzen 9 9955HX；运行命令见 README，在 macOS/Linux 上相同。
-
-- 开启 `RUN_INTEGRATION=1` 时 33 项测试全部通过（含真实本地 Whisper 音频集成）；默认运行会跳过集成测试，得到 32 passed、1 skipped。另用 `node --check web/app.js` 检查前端。
-- 25 秒 1080p 单人片段，15 Hz 采样 375 帧，CPU 约 17.5 秒。人脸、面部系数、虹膜可用性、上半身均 100%；192 条面部系数变化、11 条朝向变化，手腕覆盖 0%，手势事件 0 条。系数条目可在时间上重叠（例如两眼各一条），不能当作动作总次数。
-- 同一片段前 12 秒轮换四次：两种 CPU 路径均采样 180 帧，人脸和面部系数覆盖率 100%；Holistic 优先中位 7.24 秒，每帧跑专用 Face 7.80 秒，因此默认 `VIDEO_FACE_MODE=adaptive`。25 秒片段的旧版 Holistic（10 Hz）约 13.4 秒，专用 Face（15 Hz）约 17.6 秒，RTMW-m + DirectML（15 Hz）约 19.8 秒，三者人脸覆盖均 100%。
-- 445.66 秒单人视频全片，每轮采样 6,684 帧。CPU 自适应模式 242.2 秒（含本地 Whisper Small 英文转写），人脸／面部系数／上半身 98.9%，虹膜 94.4%，共 223 个电平窗口；画面时间加 0.023 秒对齐播放器。手部覆盖 0.4%，回看确认三条腕部记录来自同一次动作；三条肩部位移都与景别切换同时出现，髋部一直在画面外。较早的专用 Face 模式虹膜覆盖 95.2%，曾出现 0.042 秒腕部误报，按后来采用的 0.12 秒阈值复筛后消失；该阈值也可能滤掉极短的真实动作。
-- NASA [Earthrise 访谈](https://images.nasa.gov/details/Earthrise%20-%20A%20Conversation%20with%20Apollo%208%20Astronaut%20Bill%20Anders%20%28Official%20NASA%20Video%29) 的 132–151 秒截取段含中间长切镜。不设筛选时人脸覆盖 49.8%；传样片本地播放范围 `[0,4.3)` 与 `[14.5,19)` 后，132 帧的人脸、面部系数和上半身均为 100%，音轨电平完整到 19.072 秒。NASA 旧档案整片人脸 19.8%、上半身 13.4%，未达 85%；低清、切镜或不可见帧没有被算作成功。
-- RTMW-m 已在 CPU 完成推理；Windows DirectML 上 RTMW-m / RTMW-l 均跑通。RTMW-l 以外部手部可见性作约束后，18 帧近景中没有把画外手计入覆盖。CUDA 路径和普通电脑的耗时下限尚未验证。
-
 ### 接手与已知问题
 
 - 先运行 `uv run pytest -q` 和 `node --check web/app.js`。测试覆盖音视频不同偏移、同期轨道共存、同句多个动作、剪掉指定视觉范围、视频切镜和腕部方向反转。
