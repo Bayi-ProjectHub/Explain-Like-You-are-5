@@ -3,7 +3,7 @@
 通过 *选术语、难度、语言 -> 用户自主研究 -> 用户录制讲解 -> AI分析并给出反馈建议*，在扩展用户知识面的同时，帮助用户在多语言的情境下，提升短时间内自主学习能力，以及表达和演讲能力。
 
 Given a term in a field, the user is required to conduct research on their own, and explain the term in front of camera. This system would analyse the record and offer feedback based on thats.
-In this process, while expanding and deepening users' knowledge, it would effectively improve user's ability on self learning, expressing and presenting under multiple languages.
+In this process, while expanding and deepening users' knowledge, it would effectively improve users' ability on self-learning, expressing and presenting under multiple languages.
 
 ## Devloping
 
@@ -41,11 +41,7 @@ uv run uvicorn src.serve:app --reload --env-file .env --port 8000
 
 启动服务后打开 http://127.0.0.1:8000/app/
 
-从中英词库抽题后，可以计时准备，再上传讲解视频。服务在本地完成转写并生成报告。画面和声音各有时间轴，动作旁会标出当时的转写。点击时间可以回看，也可以下载 Markdown 报告或证据 JSON。
-
-- 词库包含 36 个中英配对概念、6 个领域、3 档难度。界面语言与讲解语言可分别选择。
-- 支持 MP4、MOV、WebM、MKV、M4V；默认上限 200 MB、音轨 10 分钟。媒体处理复用已有 PyAV，不需要另外安装 ffmpeg 命令。
-- 任务存在进程内存里，运行时使用单 worker；重启服务会丢失任务。当前浏览器会话保留题目、准备笔记及已取得的结果，刷新时可继续查询已提交的任务。
+从中英词库抽题后，开始计时准备，再上传讲解视频。服务在本地完成转写并生成报告。
 
 词库维护、产品接口与后续模块整合见 [docs/PRODUCT.md](docs/PRODUCT.md)。页面由现有 FastAPI 服务提供。
 
@@ -64,6 +60,21 @@ curl http://127.0.0.1:8000/practice/submissions/<task_id>
 ```
 
 完整的请求字段、错误码和词库维护见 [PRODUCT.md](docs/PRODUCT.md)；测量含义、实测数据与已知限制见 [AGENTS.md](AGENTS.md#delivery-analysis-module)。
+
+### 单独分析视频画面
+
+用 `POST /video/analyses` 可以直接测试画面分析。请求会等到分析结束再返回 JSON。
+
+想用浏览器试的话，启动服务后打开 [视频画面分析页](http://127.0.0.1:8000/video-demo/)。
+
+```bash
+curl --fail-with-body -F 'file=@explanation.mp4' \
+  http://127.0.0.1:8000/video/analyses
+```
+
+用 `-F 'presenter_ranges=[{"start":5,"end":28}]'` 可以指定讲者出镜时段。
+
+返回的 `sampled_frames` 是采样帧数，`coverage` 表示各类点位的覆盖率。`windows` 是分时段的测量值，`events` 记录检测到的动作。事件时间加上 `video_offset_seconds` 就是播放器时间。接口也可以在本地 [API 文档](http://127.0.0.1:8000/docs) 里试。
 
 ### 音频转写接口
 
