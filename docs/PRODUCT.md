@@ -1,105 +1,52 @@
-# 用户端与模块整合
+# 用户端与产品行为
 
-## 当前可运行范围
+## 页面
 
-用户端不另建服务：启动 README 中的 FastAPI 服务，打开 `/app/`。
+用户端不另建服务：启动 [README](../README.md) 中的 FastAPI 服务，打开 `/app/`。界面语言和讲解语言相互独立，桌面与手机使用不同布局。
 
-1. 选择领域、难度、讲解语言，随机得到一个概念。中英名称属于同一个条目，避免两套词库逐渐失配。
-2. 开始准备计时，可暂停、加时、提前进入上传；笔记留在浏览器会话里，不上传、不评价。
-3. 用手机或电脑录好讲解视频，再选择或拖入页面。页面支持本地预览，当前没有网页内录制功能。
-4. 上传后轮询练习任务。上传百分比来自浏览器真实进度；提取和转写只显示阶段，不虚构模型进度。
-5. 任务完成后可以看转写和带时间的画面、声音记录。报告支持下载为 Markdown，证据可以导出为 JSON。如果原视频还在当前页面，点击时间即可回看。
+1. 选择领域、难度和讲解语言，随机抽到一个概念；中英名称属于同一条目。
+2. 进入准备计时，可暂停、加时或提前上传；笔记只保存在浏览器会话中，不上传、不评价。
+3. 用手机或电脑录好讲解视频后，在页面上选择或拖入；当前没有网页内录制功能。
+4. 上传后轮询任务。上传进度来自浏览器，提取和转写只显示阶段，不虚构模型进度。
+5. 完成后查看转写、画面事件和声音记录；报告可下载为 Markdown，证据可导出为 JSON。原视频仍在当前页面时，点击时间可以回放。
 
-界面语言和讲解语言相互独立。页面在桌面与手机宽度下使用不同布局。刷新后会从 `sessionStorage` 恢复题目、笔记、倒计时以及任务编号；尚未提交的本地视频必须重新选择。网络查询连续失败或超过 15 分钟后暂停自动查询，用户可以继续查看原任务。
+页面用 `sessionStorage` 保存题目、笔记、倒计时和任务编号，刷新后可以恢复；尚未提交的本地视频必须重新选择。轮询连续失败或超过 15 分钟后停止，用户仍可查看已有任务。
 
 ## 词库维护
 
-数据源：`src/practice/vocabulary.json`。六个领域为自然科学、技术与 AI、思维与学习、经济与社会、生活与设计、数学与数据。每个领域的每档难度有两题，共 36 题；这是一份可扩充的初始词库，并非经用户研究校准的难度标准。
+数据源是 `src/practice/vocabulary.json`。当前有 6 个领域，每领域 2 题 × 3 档难度，共 36 个中英条目；这是可扩充的初始词库，不是经用户研究校准的难度标准。
 
 | 字段 | 含义 |
 | --- | --- |
-| `id` | 稳定英文标识，记录练习时使用；不要随翻译改动 |
+| `id` | 稳定英文标识，提交任务时使用；不要随翻译改动 |
 | `category` | 引用顶层 `categories` 中的分类 |
 | `difficulty` | `starter`、`intermediate` 或 `advanced` |
 | `title.zh` / `title.en` | 同一概念的中文和英文名称 |
-| `prompt.zh` / `prompt.en` | 研究方向／讲解问题，不是参考答案 |
-| `preparation_seconds` | 建议研究时间：初始为 180／300／480 秒 |
-| `speaking_seconds` | 建议讲解长度：初始为 60／90／120 秒 |
+| `prompt.zh` / `prompt.en` | 研究方向或讲解问题，不是参考答案 |
+| `preparation_seconds` | 建议研究时间：180／300／480 秒 |
+| `speaking_seconds` | 建议讲解长度：60／90／120 秒 |
 
-启动时通过 Pydantic 检查双语内容非空、ID 唯一、领域存在、时间为正。修改后重启服务即可。增加题目时为它同时补齐两种语言，保持同一语义；分领域、难度筛选，不按语言拆成两份概念池。
+服务启动时用 Pydantic 校验：双语非空、ID 唯一、领域存在、时间为正。修改后重启服务即可生效。新增题目时补齐两种语言并保持同一语义；筛选按领域和难度进行，不按语言拆分概念池。
 
-抽题使用符合筛选条件的均匀随机选择；传入 `exclude_id` 时，若有其他候选则避免与上一题重复。当前不是自适应推荐系统，也不记录长期抽题历史。
+抽题在符合条件的条目中等概率选择。传入 `exclude_id` 时，如果有其他候选就避开上一题。当前不是自适应推荐系统，也不记录长期抽题历史。
 
-## 当前 API
+## 报告与时间轴
 
-### 查询和抽题
+练习任务返回 `delivery_evidence` 和 `delivery_report`：
 
-```text
-GET /practice/vocabulary
-GET /practice/vocabulary?category=society&difficulty=advanced
-GET /practice/terms/random?category=society&difficulty=advanced&exclude_id=goodharts-law
-```
+- `delivery_evidence.visual` 是画面统计、分段测量、事件和覆盖率；`audio` 是低能量段和语速记录；`audio_levels` 是 2 秒窗口的音轨电平。
+- `delivery_report.video` 使用视频时间轴；`delivery_report.audio`、`audio_levels` 和 `transcript` 使用音轨时间轴。两条时间轴的零点不同。
+- `delivery_report.sync` 给出两个偏移：轨道时间加上对应偏移就是播放器时间。
+- 画面事件通过时间重叠关联到转写分句，精度是分句（`precision: "segment"`），不是逐词对齐。
 
-词库查询返回 `version`、`categories`、筛选后的 `terms`、`limits`；随机接口直接返回一个完整术语对象。领域和难度可省略；无候选时随机接口返回 404，非法难度返回 422。
+上传时可以传 `presenter_ranges`，只分析讲者出镜的画面；声音和转写仍覆盖整段视频。任务结束（无论成功或失败）都会删除临时视频和 WAV。
 
-### 上传与查询
+字段定义见 [API.md](API.md#post-practicesubmissions)；测量方式、阈值和已知问题见 [AGENTS.md](../AGENTS.md#delivery-analysis-module)。
 
-```bash
-curl -F 'file=@explanation.mp4' -F 'term_id=goodharts-law' -F 'language=zh' \
-  http://127.0.0.1:8000/practice/submissions
-curl http://127.0.0.1:8000/practice/submissions/TASK_ID
-```
+## 边界
 
-上传为 multipart，必填 `file`、`term_id`、`language`（`zh` 或 `en`）。成功返回 HTTP 202 和任务快照：
-
-```json
-{
-  "task_id": "...",
-  "status": "queued",
-  "created_at": "...",
-  "finished_at": null,
-  "term": {"id": "goodharts-law", "...": "完整术语快照"},
-  "language": "zh",
-  "filename": "explanation.mp4",
-  "result": null,
-  "modules": {},
-  "error": null
-}
-```
-
-正常处理顺序为 `queued → extracting → transcribing → analyzing_delivery → completed`。提取音轨或转写失败时，任务进入 `failed`。如果后续的画面或声音分析失败，已经拿到的转写和其他结果仍会返回。
-
-完成后 `result` 直接复用音频模块的 `TranscriptionResult`，包含 `text`、`language`、`language_probability`、`duration` 和 `segments`（`id`、`start`、`end`、`text`，时间单位为秒）。现有 `/audio/transcriptions/{task_id}` 返回的 `result` 对象可直接复用；练习任务在外层追加题目与模块状态，不改旧接口。
-
-成功任务可能包含下列模块状态：
-
-```json
-{
-  "transcription": {"status": "completed", "message": "音轨提取与语音转写已完成"},
-  "text_evaluation": {"status": "pending", "message": "独立文本评分尚未接入练习"},
-  "video_evaluation": {"status": "completed", "message": "视觉证据已提取"},
-  "audio_evidence": {"status": "completed", "message": "声音证据已提取"},
-  "delivery_report": {"status": "completed", "message": "本地视频报告已生成"}
-}
-```
-
-非法术语或语言返回 422，非法文件格式或空文件返回 415，超大小返回 413，不存在的任务返回 404。扩展名允许并不代表内容有效；没有画面、没有音轨、音轨为空、超过时长、容器损坏、模型失败都会成为可查询的失败任务。已完成但没有识别到文字也按失败处理。
-
-## 表达证据与综合报告
-
-`delivery_evidence` 保存画面统计、声音记录和音轨偏移。`delivery_report` 里的画面和声音各用自己的时间轴，`result.segments` 使用音轨时间。需要跳到播放器时，给轨道时间加上 `delivery_report.sync` 里的对应偏移。
-
-上传时可指定讲者出镜范围。服务只分析选中的画面，整段声音仍会转写。任务结束后会清理临时视频和 WAV。文本评分可单独调用 `POST /evaluations`。运行环境与命令见 [README](../README.md)，报告字段、测量含义、实测数据与待校准问题见 [AGENTS.md](../AGENTS.md)。
-
-## 验证与边界
-
-```bash
-uv run pytest -q
-node --check web/app.js  # 可选的 JavaScript 语法检查；运行网页本身不需要 Node
-```
-
-- 单元／接口测试使用真实 PyAV 媒体容器、假转写引擎：验证筛选、双语、避免连续重复、音轨提取、排队提交与查询、失败状态、上传限制、文件清理、已有路由兼容。
-- 2026-11-15 本地验证：20 passed、1 skipped。另使用 macOS 合成语音制作中英 MP4，以真实 `base` 模型通过浏览器跑通上传到结果的流程，并验证英文结果下载。合成语音短样本只能验证流程，不能代表真人讲解的识别准确率或评价质量。
-- 浏览器人工验证覆盖中英切换、筛选、准备暂停与刷新恢复、视频预览与提交、损坏视频失败后重新选择并成功重试、结果与时间片段切换、结果下载、390px 手机宽度布局。验证产物位于未追踪的 `data/qa/`，不作为产品样本发布。
-- 画面分析使用随 `uv sync` 安装的 MediaPipe 和 `scripts/download_models.py` 下载的模型。音视频解码用已有的 `av`，无需另外安装 ffmpeg。页面使用原生 HTML、CSS 和 JavaScript。
-- 当前服务仅用于小规模本地开发，使用单 worker。任务存在内存中，重启丢失；没有持久队列、跨进程共享状态、自动历史清理和远程部署。
+- 文本评测是独立接口 `POST /evaluations`，尚未接入练习流程。
+- 只评价转写文本，无法判断发音、语调、语速、表情等信号；分数是 LLM 估计，不是客观测量。
+- 画面测量是 2D 估算，镜头运动、低画质和多人素材会降低可信度；多人素材需要手工指定讲者时段。
+- 服务面向本地小规模使用：任务状态在内存中，仅支持单 worker，重启后丢失；没有持久队列、鉴权、用量配额和自动历史清理。
+- 测试命令见 [README](../README.md#开发与测试)。单元和接口测试使用假转写引擎，不代表真实模型准确率；真实模型的验证需另行记录模型和视频来源。
