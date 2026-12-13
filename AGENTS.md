@@ -16,13 +16,14 @@ The core modules are audio processing and transcribing, text processing and eval
 
 Implemented in `src/audio/`:
 
-- `schemas.py` — 数据模型（`TranscriptionResult`、`Segment`、`TaskResponse`）
-- `engine.py` — 转写引擎抽象 `Transcriber`（`transcribe(audio_path, language) -> TranscriptionResult`）与本地 `FasterWhisperTranscriber`。要换云端服务时实现同一接口即可。
-- `service.py` — 任务生命周期管理（上传落盘、排队、转写、清理、错误记录）。
-- `router.py` — 异步 HTTP 接口：`POST /audio/transcriptions` 上传并立即返回 `202` 和 `task_id`，`GET /audio/transcriptions/{task_id}` 轮询结果。字段与状态码见 [docs/API.md](docs/API.md#音频转写)。
+- `schemas.py` — 数据模型（`TranscriptionResult`、`Segment`、`TimedWord`、`Correction`、`TaskResponse`）
+- `engine.py` — 转写引擎抽象 `Transcriber`（`transcribe(audio_path, language, hotwords) -> TranscriptionResult`）与本地 `FasterWhisperTranscriber`。要换云端服务时实现同一接口即可；词级时间戳由 `WORD_TIMESTAMPS` 控制。
+- `service.py` — 任务生命周期管理（上传落盘、排队、转写、后处理、清理、错误记录）。后处理顺序为：中文简体化 → jieba 词级合并 → 术语表纠错。
+- `router.py` — 异步 HTTP 接口：`POST /audio/transcriptions` 上传并立即返回 `202` 和 `task_id`，支持 `hotwords`、`glossary`；`GET /audio/transcriptions/{task_id}` 轮询结果。字段与状态码见 [docs/API.md](docs/API.md#音频转写)。
+- `src/correction/` — 术语表纠错，只在传入术语表范围内替换音近错误（中文拼音、英文 Soundex + 编辑距离），每条修改写入 `Correction`。它不是自由纠错，不做句子改写。
 - 配置在 `src/config.py`，全部来自环境变量；完整列表和默认值见 [docs/API.md](docs/API.md#环境变量)。
 
-已知限制：任务状态存在进程内存里（单进程，服务重启丢任务）；上传的音频转写完成后即删除，不保留。
+已知限制：任务状态存在进程内存里（单进程，服务重启丢任务）；上传的音频转写完成后即删除，不保留；术语表纠错依赖传入的术语表，词表外错误不会被修正。
 
 ## Text Evaluation Module
 
@@ -91,6 +92,7 @@ RUN_INTEGRATION=1 uv run pytest -m integration   # 真实 Whisper 模型，需�
 node --check web/app.js                          # 可选，检查前端语法
 ```
 
+- `tests/test_audio_quality.py` 用假数据验证简繁转换、jieba 词级合并和术语表纠错（含不误改正确词）。
 - `tests/test_visual_evidence.py` 用合成关键点验证动作汇总、切镜和模型切换。
 - `tests/test_practice.py` 用 PyAV 生成真实容器验证媒体提取、时间轴对齐、错误响应和文件清理，并用无声视频验证独立接口。
 - `tests/test_evaluation_schemas.py` 只测数据模型，不调用付费 API。

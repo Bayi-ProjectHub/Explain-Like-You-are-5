@@ -27,11 +27,15 @@ async def lifespan(app: FastAPI):
         model_size=settings.whisper_model,
         device=settings.whisper_device,
         compute_type=settings.whisper_compute_type,
+        word_timestamps=settings.word_timestamps,
     )
+    app.state.settings = settings
     app.state.transcription_service = TranscriptionService(
         transcriber=transcriber,
         upload_dir=settings.upload_dir,
         max_upload_mb=settings.max_upload_mb,
+        zh_simplified=settings.zh_simplified,
+        glossary_max_terms=settings.glossary_max_terms,
     )
     load_vocabulary()  # 启动时验证词库，错误尽早暴露。
     app.state.practice_service = PracticeService(

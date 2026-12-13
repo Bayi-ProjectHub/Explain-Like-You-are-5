@@ -31,12 +31,14 @@ class FakeTranscriber:
             ],
         )
         self.error = error
-        self.calls: list[tuple[Path, str | None]] = []
+        self.calls: list[tuple[Path, str | None, str | None]] = []
 
-    def transcribe(self, audio_path: Path, language: str | None = None) -> TranscriptionResult:
+    def transcribe(
+        self, audio_path: Path, language: str | None = None, hotwords: str | None = None,
+    ) -> TranscriptionResult:
         # 转写时文件必须还在，说明服务没有提前删除上传文件
         assert audio_path.exists(), "转写时音频文件已被删除"
-        self.calls.append((audio_path, language))
+        self.calls.append((audio_path, language, hotwords))
         if self.error is not None:
             raise self.error
         return self.result
@@ -77,8 +79,9 @@ def test_upload_and_poll_transcription(tmp_path: Path) -> None:
 
     # 转写完成后临时音频被删除
     assert len(transcriber.calls) == 1
-    audio_path, language = transcriber.calls[0]
+    audio_path, language, hotwords = transcriber.calls[0]
     assert language is None
+    assert hotwords is None
     assert not audio_path.exists()
 
 
@@ -133,3 +136,77 @@ def test_failed_transcription_is_reported(tmp_path: Path) -> None:
     assert body["status"] == "failed"
     assert "RuntimeError" in body["error"]
     assert "模型加载失败" in body["error"]
+
+
+def test_hotwords_are_forwarded_to_engine(tmp_path: Path) -> None:
+    transcriber = FakeTranscriber()
+    client = make_client(transcriber, tmp_path)
+
+    response = client.post(
+        "/audio/transcriptions",
+        files={"file": ("demo.wav", b"fake audio bytes", "audio/wav")},
+        data={"hotwords": "bug 奖励函数"},
+    )
+    assert response.status_code == 202
+    assert transcriber.calls[0][2] == "bug 奖励函数"
+
+
+def test_too_long_hotwords_returns_422(tmp_path: Path) -> None:
+    client = make_client(FakeTranscriber(), tmp_path)
+    response = client.post(
+        "/audio/transcriptions",
+        files={"file": ("demo.wav", b"fake audio bytes", "audio/wav")},
+        data={"hotwords": "a" * 201},
+    )
+    assert response.status_code == 422
+
+
+def test_glossary_corrects_result(tmp_path: Path) -> None:
+    transcriber = FakeTranscriber(
+        result=TranscriptionResult(
+            text="奖励寒暑很重要",
+            language="zh",
+            segments=[Segment(id=0, start=0.0, end=1.0, text="奖励寒暑很重要")],
+        )
+    )
+    client = make_client(transcriber, tmp_path)
+    response = client.post(
+        "/audio/transcriptions",
+        files={"file": ("demo.wav", b"fake audio bytes", "audio/wav")},
+        data={"glossary": '["奖励函数"]'},
+    )
+    task_id = response.json()["task_id"]
+    body = client.get(f"/audio/transcriptions/{task_id}").json()
+
+    assert body["result"]["text"] == "奖励函数很重要"
+    assert body["result"]["corrections"][0]["original"] == "奖励寒暑"
+
+
+def test_invalid_glossary_returns_422(tmp_path: Path) -> None:
+    client = make_client(FakeTranscriber(), tmp_path)
+    response = client.post(
+        "/audio/transcriptions",
+        files={"file": ("demo.wav", b"fake audio bytes", "audio/wav")},
+        data={"glossary": "[1, 2]"},
+    )
+    assert response.status_code == 422
+
+
+def test_traditional_chinese_is_converted_to_simplified(tmp_path: Path) -> None:
+    transcriber = FakeTranscriber(
+        result=TranscriptionResult(
+            text="英國的經濟學家",
+            language="zh",
+            segments=[Segment(id=0, start=0.0, end=1.0, text="英國的經濟學家")],
+        )
+    )
+    client = make_client(transcriber, tmp_path)
+    response = client.post(
+        "/audio/transcriptions",
+        files={"file": ("demo.wav", b"fake audio bytes", "audio/wav")},
+    )
+    task_id = response.json()["task_id"]
+    body = client.get(f"/audio/transcriptions/{task_id}").json()
+
+    assert body["result"]["text"] == "英国的经济学家"
+    assert body["result"]["segments"][0]["text"] == "英国的经济学家"

@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 from typing import Protocol
 
-from .schemas import Segment, TranscriptionResult
+from .schemas import Segment, TimedWord, TranscriptionResult
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +19,12 @@ logger = logging.getLogger(__name__)
 class Transcriber(Protocol):
     """转写引擎的接口。"""
 
-    def transcribe(self, audio_path: Path, language: str | None = None) -> TranscriptionResult:
+    def transcribe(
+        self,
+        audio_path: Path,
+        language: str | None = None,
+        hotwords: str | None = None,
+    ) -> TranscriptionResult:
         """把音频文件转写成文本，language 为 None 时自动识别语言。"""
         ...
 
@@ -30,10 +35,17 @@ class FasterWhisperTranscriber:
     模型在第一次转写时才加载，避免开发服务器启动时就要等模型下载/初始化。
     """
 
-    def __init__(self, model_size: str, device: str, compute_type: str) -> None:
+    def __init__(
+        self,
+        model_size: str,
+        device: str,
+        compute_type: str,
+        word_timestamps: bool = True,
+    ) -> None:
         self._model_size = model_size
         self._device = device
         self._compute_type = compute_type
+        self._word_timestamps = word_timestamps
         self._model = None
         self._lock = threading.Lock()
 
@@ -53,7 +65,12 @@ class FasterWhisperTranscriber:
             compute_type=self._compute_type,
         )
 
-    def transcribe(self, audio_path: Path, language: str | None = None) -> TranscriptionResult:
+    def transcribe(
+        self,
+        audio_path: Path,
+        language: str | None = None,
+        hotwords: str | None = None,
+    ) -> TranscriptionResult:
         # 模型加载较慢，用锁保证并发请求下只加载一次
         if self._model is None:
             with self._lock:
@@ -64,6 +81,8 @@ class FasterWhisperTranscriber:
             str(audio_path),
             language=language,
             vad_filter=True,
+            word_timestamps=self._word_timestamps,
+            hotwords=hotwords or None,
         )
         raw_segments = list(segment_iter)
         segments = [
@@ -72,6 +91,15 @@ class FasterWhisperTranscriber:
                 start=round(segment.start, 2),
                 end=round(segment.end, 2),
                 text=segment.text.strip(),
+                words=[
+                    TimedWord(
+                        start=round(word.start, 2),
+                        end=round(word.end, 2),
+                        text=word.word.strip(),
+                    )
+                    for word in (segment.words or [])
+                    if word.word.strip() and word.start < word.end
+                ],
             )
             for index, segment in enumerate(raw_segments)
         ]

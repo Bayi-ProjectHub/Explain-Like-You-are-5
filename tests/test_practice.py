@@ -27,7 +27,7 @@ class RecordingTranscriber:
         self.error = error
         self.empty = empty
 
-    def transcribe(self, audio_path: Path, language=None):
+    def transcribe(self, audio_path: Path, language=None, hotwords=None):
         import wave
 
         with wave.open(str(audio_path)) as audio:
@@ -208,7 +208,7 @@ def test_local_report_aligns_two_events_in_the_same_sentence(client, tmp_path, m
                         metrics={"wrist_speed_shoulder_widths_per_second": 1.2}),
         ])
 
-    def transcribe(path, language):
+    def transcribe(path, language, hotwords=None):
         return TranscriptionResult(text="First example.", language=language, duration=1, segments=[
             Segment(id=0, start=0.05, end=0.96, text="First example."),
         ])

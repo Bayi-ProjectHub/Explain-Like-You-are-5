@@ -39,3 +39,7 @@ def test_transcribe_real_audio(sample_audio: Path) -> None:
     assert result.segments, "至少应产出一个分句"
     assert result.segments[0].start >= 0
     assert result.segments[-1].end <= result.duration + 1
+    # 每个分句都应带有词级时间戳，且时间单调
+    for segment in result.segments:
+        assert segment.words, "分句缺少词级时间戳"
+        assert all(word.start < word.end for word in segment.words)
