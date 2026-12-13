@@ -16,6 +16,7 @@ from pathlib import Path
 from fastapi import UploadFile
 
 from .engine import Transcriber
+from .postprocess import postprocess
 from .schemas import TaskResponse, TaskStatus, TranscriptionResult
 
 logger = logging.getLogger(__name__)
@@ -72,10 +73,20 @@ class TranscriptionService:
     任务记录保存在进程内存里：开发阶段单进程足够，服务重启后未完成的任务会丢失。
     """
 
-    def __init__(self, transcriber: Transcriber, upload_dir: Path, max_upload_mb: int) -> None:
+    def __init__(
+        self,
+        transcriber: Transcriber,
+        upload_dir: Path,
+        max_upload_mb: int,
+        *,
+        zh_simplified: bool = True,
+        glossary_max_terms: int = 50,
+    ) -> None:
         self._transcriber = transcriber
         self._upload_dir = upload_dir
         self._max_upload_bytes = max_upload_mb * 1024 * 1024
+        self._zh_simplified = zh_simplified
+        self._glossary_max_terms = glossary_max_terms
         self._tasks: dict[str, _Task] = {}
         self._lock = threading.Lock()
         self._upload_dir.mkdir(parents=True, exist_ok=True)
@@ -114,7 +125,13 @@ class TranscriptionService:
             audio_path.unlink(missing_ok=True)
             raise
 
-    def process(self, task_id: str, language: str | None = None) -> None:
+    def process(
+        self,
+        task_id: str,
+        language: str | None = None,
+        hotwords: str | None = None,
+        glossary: list[str] | None = None,
+    ) -> None:
         """执行转写（同步阻塞，由调用方放到线程里跑）。转写完成后删除音频文件。"""
         with self._lock:
             task = self._tasks.get(task_id)
@@ -125,7 +142,14 @@ class TranscriptionService:
 
         try:
             assert task.audio_path is not None
-            result = self._transcriber.transcribe(task.audio_path, language=language)
+            result = self._transcriber.transcribe(task.audio_path, language=language, hotwords=hotwords)
+            glossary_terms = glossary[: self._glossary_max_terms] if glossary else None
+            result = postprocess(
+                result,
+                zh_simplified=self._zh_simplified,
+                glossary=glossary_terms,
+                extra_terms=hotwords.split() if hotwords else None,
+            )
         except Exception as exc:  # 转写失败不抛出，写进任务状态供轮询方读取
             logger.exception("转写任务 %s 失败", task_id)
             with self._lock:
@@ -137,7 +161,14 @@ class TranscriptionService:
                 task.status = TaskStatus.COMPLETED
                 task.result = result
                 task.finished_at = _now()
-            logger.info("转写任务 %s 完成，文本长度 %d", task_id, len(result.text))
+            logger.info(
+                "转写任务 %s 完成，文本长度 %d，分句 %d，词 %d，纠错 %d",
+                task_id,
+                len(result.text),
+                len(result.segments),
+                sum(len(segment.words) for segment in result.segments),
+                len(result.corrections),
+            )
         finally:
             if task.audio_path is not None:
                 task.audio_path.unlink(missing_ok=True)

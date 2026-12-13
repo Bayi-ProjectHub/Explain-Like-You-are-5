@@ -103,7 +103,11 @@ class PracticeService:
                 with audio_path.open("rb") as audio_file:
                     upload = UploadFile(filename="extracted.wav", file=audio_file)
                     transcription = await self._audio.submit(upload, language=task.language)
-                await asyncio.to_thread(self._audio.process, transcription.task_id, task.language)
+                # 术语名作为热词偏置，同时作为术语表纠错的唯一候选，避免改写自由文本
+                term_name = task.term.title.zh if task.language == "zh" else task.term.title.en
+                await asyncio.to_thread(
+                    self._audio.process, transcription.task_id, task.language, term_name, [term_name],
+                )
                 completed = self._audio.get(transcription.task_id)
                 if completed.status != TaskStatus.COMPLETED or completed.result is None:
                     raise MediaError("语音转写失败，请稍后重试；如持续失败，请检查服务端模型配置。")

@@ -11,6 +11,25 @@ from enum import Enum
 from pydantic import BaseModel, Field
 
 
+class TimedWord(BaseModel):
+    """词级时间戳。中文按 jieba 分词结果合并，英文是 whisper 的词 token。"""
+
+    start: float
+    end: float
+    text: str
+
+
+class Correction(BaseModel):
+    """一条术语纠错记录。位置相对于所属分句的文本。"""
+
+    segment_index: int
+    start: int
+    end: int
+    original: str
+    corrected: str
+    method: str = Field(description="纠错方式，目前为 glossary")
+
+
 class Segment(BaseModel):
     """一个分句（whisper 的 segment），时间单位是秒。"""
 
@@ -18,6 +37,7 @@ class Segment(BaseModel):
     start: float
     end: float
     text: str
+    words: list[TimedWord] = Field(default_factory=list, description="词级时间戳，精确到词或字")
 
 
 class TranscriptionResult(BaseModel):
@@ -28,6 +48,7 @@ class TranscriptionResult(BaseModel):
     language_probability: float | None = Field(default=None, description="语言识别置信度")
     duration: float | None = Field(default=None, description="音频时长（秒）")
     segments: list[Segment] = Field(default_factory=list, description="带时间戳的分句")
+    corrections: list[Correction] = Field(default_factory=list, description="术语表纠错记录")
 
 
 class TaskStatus(str, Enum):
