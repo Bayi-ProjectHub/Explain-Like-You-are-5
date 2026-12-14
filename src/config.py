@@ -18,6 +18,13 @@ def _env(name: str, default: str) -> str:
     return os.environ.get(name, default)
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
 @dataclass(frozen=True)
 class Settings:
     """转写与上传相关的配置。"""
@@ -35,6 +42,14 @@ class Settings:
     # 用户端视频的音轨时长上限，默认 10 分钟
     max_video_seconds: int = 600
     video_model_path: Path | None = None
+    # 是否输出词级时间戳（whisper 对齐开销很小，默认开启）
+    word_timestamps: bool = True
+    # 中文转写结果是否统一转成简体
+    zh_simplified: bool = True
+    # 热词偏置字符串的最大长度
+    hotwords_max_chars: int = 200
+    # 术语表纠错的术语数量上限
+    glossary_max_terms: int = 50
 
 
 def load_settings() -> Settings:
@@ -47,4 +62,8 @@ def load_settings() -> Settings:
         max_upload_mb=int(_env("MAX_UPLOAD_MB", "200")),
         max_video_seconds=int(_env("MAX_VIDEO_SECONDS", "600")),
         video_model_path=Path(video_model_path) if video_model_path else None,
+        word_timestamps=_env_bool("WORD_TIMESTAMPS", True),
+        zh_simplified=_env_bool("ZH_SIMPLIFIED", True),
+        hotwords_max_chars=int(_env("HOTWORDS_MAX_CHARS", "200")),
+        glossary_max_terms=int(_env("GLOSSARY_MAX_TERMS", "50")),
     )

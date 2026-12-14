@@ -92,8 +92,10 @@ curl -F 'file=@explanation.mp4' -F 'term_id=goodharts-law' -F 'language=zh' \
 | --- | --- | --- |
 | `file` | 是 | `wav`、`mp3`、`m4a`、`flac`、`ogg`、`opus`、`webm` 或 `aac` |
 | `language` | 否 | ISO 语言代码，如 `zh`、`en`；不传则自动识别 |
+| `hotwords` | 否 | 空格分隔的术语热词，作为解码偏置；长度受 `HOTWORDS_MAX_CHARS` 限制 |
+| `glossary` | 否 | 术语表，JSON 字符串数组（如 `["奖励函数"]`）或逗号分隔字符串；命中音近错误时自动纠正 |
 
-立即返回 202 和 `TaskResponse`。扩展名不支持返回 415，超过大小上限返回 413。
+立即返回 202 和 `TaskResponse`。扩展名不支持返回 415，超过大小上限返回 413，热词超长或术语表格式错误返回 422。
 
 ### GET /audio/transcriptions/{task_id}
 
@@ -107,7 +109,20 @@ curl -F 'file=@explanation.mp4' -F 'term_id=goodharts-law' -F 'language=zh' \
 | `result` | 完成后的 `TranscriptionResult` |
 | `error` | 失败原因 |
 
-`TranscriptionResult` 包含 `text`、`language`、`language_probability`、`duration` 和 `segments`；每个分句有 `id`、`start`、`end`、`text`。转写完成后上传文件删除。任务不存在返回 404。
+`TranscriptionResult` 包含：
+
+| 字段 | 说明 |
+| --- | --- |
+| `text` | 整段文本；中文默认已转成简体 |
+| `language` / `language_probability` | 识别语言与置信度 |
+| `duration` | 音频时长（秒） |
+| `segments` | 分句列表，每个分句有 `id`、`start`、`end`、`text`、`words` |
+| `segments[].words` | 词级时间戳，每个词有 `start`、`end`、`text`；中文按 jieba 分词合并，英文是 whisper 词 token |
+| `corrections` | 术语表纠错记录，每条有 `segment_index`、`start`、`end`、`original`、`corrected`、`method`；无纠错时为空 |
+
+纠错只改写 `text` 和 `segments[].text`，`segments[].words` 保留 whisper 的原始词 token，二者长度可能不一致。
+
+转写完成后上传文件删除。任务不存在返回 404。
 
 ## 文本评测
 
@@ -169,6 +184,10 @@ curl -s -X POST http://127.0.0.1:8000/evaluations \
 | `WHISPER_DEVICE` | `cpu` | `cpu` 或 `cuda` |
 | `WHISPER_COMPUTE_TYPE` | `int8` | 量化类型 |
 | `HF_ENDPOINT` | 未设置 | Hugging Face 镜像 |
+| `WORD_TIMESTAMPS` | `true` | 是否输出词级时间戳 |
+| `ZH_SIMPLIFIED` | `true` | 中文结果是否统一转简体 |
+| `HOTWORDS_MAX_CHARS` | `200` | `hotwords` 字段长度上限 |
+| `GLOSSARY_MAX_TERMS` | `50` | 术语表最多使用的术语数 |
 | `DEEPSEEK_API_KEY` | 未设置 | 文本评测密钥 |
 | `EVALUATION_MODEL` | `deepseek-flash` | 文本评测模型 |
 | `VIDEO_MODEL_PATH` | 未设置 | Holistic 模型路径；未设置时跳过画面分析 |

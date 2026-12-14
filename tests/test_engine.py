@@ -5,10 +5,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from src.audio.engine import FasterWhisperTranscriber
+
+
+@dataclass
+class _FakeWord:
+    start: float
+    end: float
+    word: str
 
 
 @dataclass
@@ -16,6 +23,7 @@ class _FakeSegment:
     start: float
     end: float
     text: str
+    words: list[_FakeWord] = field(default_factory=list)
 
 
 @dataclass
@@ -30,8 +38,15 @@ class _StubModel:
 
     def __init__(self, segments: list[_FakeSegment]) -> None:
         self._segments = segments
+        self.last_kwargs: dict = {}
 
-    def transcribe(self, audio_path, language=None, vad_filter=False):
+    def transcribe(self, audio_path, language=None, vad_filter=False, word_timestamps=True, hotwords=None):
+        self.last_kwargs = {
+            "language": language,
+            "vad_filter": vad_filter,
+            "word_timestamps": word_timestamps,
+            "hotwords": hotwords,
+        }
         return iter(self._segments), _FakeInfo(
             language=language or "en",
             language_probability=0.99,
@@ -68,3 +83,48 @@ def test_transcribe_handles_empty_segments() -> None:
     assert result.text == ""
     assert result.segments == []
     assert result.language == "zh"
+
+
+def test_transcribe_extracts_word_timestamps() -> None:
+    transcriber = FasterWhisperTranscriber("tiny", "cpu", "int8")
+    transcriber._model = _StubModel(
+        [
+            _FakeSegment(
+                0.0,
+                2.0,
+                " Hello world.",
+                words=[
+                    _FakeWord(0.1, 0.5, " Hello"),
+                    _FakeWord(0.6, 1.2, " world."),
+                ],
+            )
+        ]
+    )
+
+    result = transcriber.transcribe(Path("dummy.wav"))
+    words = result.segments[0].words
+
+    assert [word.text for word in words] == ["Hello", "world."]
+    assert words[0].start == 0.1
+    assert words[1].end == 1.2
+
+
+def test_transcribe_forwards_hotwords_and_word_timestamps() -> None:
+    transcriber = FasterWhisperTranscriber("tiny", "cpu", "int8")
+    model = _StubModel([_FakeSegment(0.0, 1.0, " buck")])
+    transcriber._model = model
+
+    transcriber.transcribe(Path("dummy.wav"), language="en", hotwords="bug 奖励函数")
+
+    assert model.last_kwargs["hotwords"] == "bug 奖励函数"
+    assert model.last_kwargs["word_timestamps"] is True
+
+
+def test_word_timestamps_can_be_disabled() -> None:
+    transcriber = FasterWhisperTranscriber("tiny", "cpu", "int8", word_timestamps=False)
+    model = _StubModel([_FakeSegment(0.0, 1.0, " hi")])
+    transcriber._model = model
+
+    transcriber.transcribe(Path("dummy.wav"))
+
+    assert model.last_kwargs["word_timestamps"] is False
